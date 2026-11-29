@@ -1,0 +1,502 @@
+[
+  {
+    "name": "Ponni Rice",
+    "brand": null,
+    "category": "rice",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 52.0,
+    "aliases": ["ponni", "ponni arisi", "ponni chawal", "பொன்னி அரிசி"]
+  },
+  {
+    "name": "Sona Masoori Rice",
+    "brand": null,
+    "category": "rice",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 60.0,
+    "aliases": ["sona masoori", "sona masuri", "sona arisi", "BPT rice", "సోన మసూరి"]
+  },
+  {
+    "name": "Raw Rice",
+    "brand": null,
+    "category": "rice",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 45.0,
+    "aliases": ["rice", "arisi", "chawal", "pacharisi", "raw arisi"]
+  },
+  {
+    "name": "Basmati Rice",
+    "brand": "India Gate",
+    "category": "rice",
+    "sold_as": "pack",
+    "unit": "kg",
+    "pack_size": 5.0,
+    "price": 390.0,
+    "aliases": ["basmati", "basmati rice", "india gate rice", "basmati chawal"]
+  },
+  {
+    "name": "Idli Rice",
+    "brand": null,
+    "category": "rice",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 48.0,
+    "aliases": ["idli arisi", "idli rice", "ukda chawal", "puzhungal arisi"]
+  },
+  {
+    "name": "Sugar",
+    "brand": null,
+    "category": "sugar",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 42.0,
+    "aliases": ["sugar", "chakkarai", "cheeni", "chini", "shakkar", "சக்கரை"]
+  },
+  {
+    "name": "Wheat Flour",
+    "brand": "Aashirvaad",
+    "category": "flour",
+    "sold_as": "pack",
+    "unit": "kg",
+    "pack_size": 5.0,
+    "price": 215.0,
+    "aliases": ["atta", "wheat flour", "godhumai maavu", "gehun atta", "aashirvaad atta", "maida", "godhumai"]
+  },
+  {
+    "name": "Wheat Flour",
+    "brand": null,
+    "category": "flour",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 38.0,
+    "aliases": ["loose atta", "wheat", "godhumai maavu", "gehun", "atta loose"]
+  },
+  {
+    "name": "Salt",
+    "brand": "Tata",
+    "category": "salt",
+    "sold_as": "pack",
+    "unit": "kg",
+    "pack_size": 1.0,
+    "price": 22.0,
+    "aliases": ["salt", "uppu", "namak", "tata salt", "iodised salt", "உப்பு"]
+  },
+  {
+    "name": "Toor Dal",
+    "brand": null,
+    "category": "dal",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 155.0,
+    "aliases": ["toor dal", "thuvaram paruppu", "arhar dal", "tuvar dal", "split pigeon peas", "paruppu"]
+  },
+  {
+    "name": "Urad Dal",
+    "brand": null,
+    "category": "dal",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 140.0,
+    "aliases": ["urad dal", "ulundu paruppu", "black gram dal", "ulundu", "uzhunnu parippu", "dhuli urad"]
+  },
+  {
+    "name": "Moong Dal",
+    "brand": null,
+    "category": "dal",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 120.0,
+    "aliases": ["moong dal", "pasi paruppu", "mung dal", "green gram dal", "payatham paruppu", "moong"]
+  },
+  {
+    "name": "Chana Dal",
+    "brand": null,
+    "category": "dal",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 95.0,
+    "aliases": ["chana dal", "kadalai paruppu", "bengal gram dal", "kadala parippu", "channa dal"]
+  },
+  {
+    "name": "Masoor Dal",
+    "brand": null,
+    "category": "dal",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 110.0,
+    "aliases": ["masoor dal", "red lentil", "mysore paruppu", "masur dal", "lentils"]
+  },
+  {
+    "name": "Gold Winner Sunflower Oil",
+    "brand": "Gold Winner",
+    "category": "oil",
+    "sold_as": "pack",
+    "unit": "litre",
+    "pack_size": 1.0,
+    "price": 155.0,
+    "aliases": ["gold winner", "gold winner oil", "sunflower oil", "gold winner sunflower", "GW oil"]
+  },
+  {
+    "name": "Gold Winner Sunflower Oil",
+    "brand": "Gold Winner",
+    "category": "oil",
+    "sold_as": "pack",
+    "unit": "litre",
+    "pack_size": 5.0,
+    "price": 720.0,
+    "aliases": ["gold winner 5 litre", "gold winner 5l", "sunflower oil 5l", "gold winner tin"]
+  },
+  {
+    "name": "Fortune Sunflower Oil",
+    "brand": "Fortune",
+    "category": "oil",
+    "sold_as": "pack",
+    "unit": "litre",
+    "pack_size": 1.0,
+    "price": 150.0,
+    "aliases": ["fortune oil", "fortune sunflower", "fortune 1l", "sunflower oil fortune"]
+  },
+  {
+    "name": "Coconut Oil",
+    "brand": "Parachute",
+    "category": "oil",
+    "sold_as": "pack",
+    "unit": "ml",
+    "pack_size": 500.0,
+    "price": 110.0,
+    "aliases": ["coconut oil", "thengai ennai", "nariyal tel", "parachute oil", "parachute coconut oil"]
+  },
+  {
+    "name": "Groundnut Oil",
+    "brand": null,
+    "category": "oil",
+    "sold_as": "loose",
+    "unit": "litre",
+    "pack_size": null,
+    "price": 180.0,
+    "aliases": ["groundnut oil", "kadalai ennai", "moongfali tel", "peanut oil", "verkadalai ennai"]
+  },
+  {
+    "name": "Lifebuoy Soap",
+    "brand": "Lifebuoy",
+    "category": "soap",
+    "sold_as": "pack",
+    "unit": "piece",
+    "pack_size": 1.0,
+    "price": 40.0,
+    "aliases": ["lifebuoy", "lifebuoy soap", "red soap", "bath soap", "sabun"]
+  },
+  {
+    "name": "Lux Soap",
+    "brand": "Lux",
+    "category": "soap",
+    "sold_as": "pack",
+    "unit": "piece",
+    "pack_size": 1.0,
+    "price": 45.0,
+    "aliases": ["lux", "lux soap", "lux beauty soap", "luxury soap"]
+  },
+  {
+    "name": "Pears Soap",
+    "brand": "Pears",
+    "category": "soap",
+    "sold_as": "pack",
+    "unit": "piece",
+    "pack_size": 1.0,
+    "price": 60.0,
+    "aliases": ["pears", "pears soap", "transparent soap", "glycerine soap"]
+  },
+  {
+    "name": "Brooke Bond Red Label Tea",
+    "brand": "Red Label",
+    "category": "tea",
+    "sold_as": "pack",
+    "unit": "g",
+    "pack_size": 250.0,
+    "price": 95.0,
+    "aliases": ["red label", "red label tea", "red label chai", "brooke bond tea", "chai", "theneer"]
+  },
+  {
+    "name": "Tata Tea Gold",
+    "brand": "Tata Tea",
+    "category": "tea",
+    "sold_as": "pack",
+    "unit": "g",
+    "pack_size": 250.0,
+    "price": 110.0,
+    "aliases": ["tata tea", "tata tea gold", "gold tea", "tata chai"]
+  },
+  {
+    "name": "Nescafe Classic Coffee",
+    "brand": "Nescafe",
+    "category": "coffee",
+    "sold_as": "pack",
+    "unit": "g",
+    "pack_size": 50.0,
+    "price": 125.0,
+    "aliases": ["nescafe", "coffee", "kaapi", "instant coffee", "nescafe classic", "kaffe"]
+  },
+  {
+    "name": "Parle-G Biscuits",
+    "brand": "Parle",
+    "category": "biscuit",
+    "sold_as": "pack",
+    "unit": "piece",
+    "pack_size": 1.0,
+    "price": 10.0,
+    "aliases": ["parle g", "parle-g", "glucose biscuit", "parle biscuit", "biscuit", "piscuit"]
+  },
+  {
+    "name": "Marie Gold Biscuits",
+    "brand": "Britannia",
+    "category": "biscuit",
+    "sold_as": "pack",
+    "unit": "piece",
+    "pack_size": 1.0,
+    "price": 30.0,
+    "aliases": ["marie", "marie gold", "marie biscuit", "britannia marie", "tea biscuit"]
+  },
+  {
+    "name": "Good Day Biscuits",
+    "brand": "Britannia",
+    "category": "biscuit",
+    "sold_as": "pack",
+    "unit": "piece",
+    "pack_size": 1.0,
+    "price": 35.0,
+    "aliases": ["good day", "good day biscuit", "butter biscuit", "britannia good day"]
+  },
+  {
+    "name": "Turmeric Powder",
+    "brand": "MTR",
+    "category": "spice",
+    "sold_as": "pack",
+    "unit": "g",
+    "pack_size": 100.0,
+    "price": 28.0,
+    "aliases": ["turmeric", "haldi", "manjal", "manjal podi", "turmeric powder", "mtr turmeric"]
+  },
+  {
+    "name": "Turmeric Powder",
+    "brand": null,
+    "category": "spice",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 180.0,
+    "aliases": ["loose haldi", "turmeric loose", "bulk turmeric", "manjal loose"]
+  },
+  {
+    "name": "Red Chilli Powder",
+    "brand": "MTR",
+    "category": "spice",
+    "sold_as": "pack",
+    "unit": "g",
+    "pack_size": 100.0,
+    "price": 32.0,
+    "aliases": ["chilli powder", "red chilli", "milagai podi", "lal mirch", "mirchi powder", "mtr chilli"]
+  },
+  {
+    "name": "Coriander Powder",
+    "brand": null,
+    "category": "spice",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 150.0,
+    "aliases": ["coriander powder", "dhania powder", "malli podi", "dhaniya", "kothamalli podi"]
+  },
+  {
+    "name": "Cumin Seeds",
+    "brand": null,
+    "category": "spice",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 400.0,
+    "aliases": ["cumin", "jeera", "jeeragam", "cumin seeds", "white cumin"]
+  },
+  {
+    "name": "Mustard Seeds",
+    "brand": null,
+    "category": "spice",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 120.0,
+    "aliases": ["mustard", "kadugu", "rai", "mustard seeds", "sarson", "black mustard"]
+  },
+  {
+    "name": "Black Pepper",
+    "brand": null,
+    "category": "spice",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 650.0,
+    "aliases": ["pepper", "black pepper", "milagu", "kali mirch", "pepper corns"]
+  },
+  {
+    "name": "Cardamom",
+    "brand": null,
+    "category": "spice",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 1800.0,
+    "aliases": ["cardamom", "elaichi", "elakkai", "green cardamom", "ilaichi"]
+  },
+  {
+    "name": "Rava (Sooji)",
+    "brand": null,
+    "category": "flour",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 42.0,
+    "aliases": ["rava", "sooji", "semolina", "bombay rava", "upma rava", "suji"]
+  },
+  {
+    "name": "Besan (Chickpea Flour)",
+    "brand": null,
+    "category": "flour",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 85.0,
+    "aliases": ["besan", "gram flour", "kadalai maavu", "chickpea flour", "chana flour", "senaga pindi"]
+  },
+  {
+    "name": "Poha (Flattened Rice)",
+    "brand": null,
+    "category": "grain",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 60.0,
+    "aliases": ["poha", "aval", "flattened rice", "beaten rice", "avalakki", "chivda base"]
+  },
+  {
+    "name": "Vermicelli",
+    "brand": "MTR",
+    "category": "grain",
+    "sold_as": "pack",
+    "unit": "g",
+    "pack_size": 200.0,
+    "price": 30.0,
+    "aliases": ["vermicelli", "semiya", "seviyan", "noodles", "semiya upma"]
+  },
+  {
+    "name": "Milk",
+    "brand": "Aavin",
+    "category": "dairy",
+    "sold_as": "pack",
+    "unit": "litre",
+    "pack_size": 0.5,
+    "price": 28.0,
+    "aliases": ["milk", "paal", "dudh", "aavin milk", "half litre milk", "500ml milk"]
+  },
+  {
+    "name": "Milk",
+    "brand": "Aavin",
+    "category": "dairy",
+    "sold_as": "pack",
+    "unit": "litre",
+    "pack_size": 1.0,
+    "price": 54.0,
+    "aliases": ["1 litre milk", "full milk", "aavin full cream", "paal 1l"]
+  },
+  {
+    "name": "Curd",
+    "brand": "Aavin",
+    "category": "dairy",
+    "sold_as": "pack",
+    "unit": "g",
+    "pack_size": 400.0,
+    "price": 30.0,
+    "aliases": ["curd", "yogurt", "thayir", "dahi", "mosaru", "aavin curd"]
+  },
+  {
+    "name": "Refined Sunflower Oil",
+    "brand": "Saffola",
+    "category": "oil",
+    "sold_as": "pack",
+    "unit": "litre",
+    "pack_size": 1.0,
+    "price": 165.0,
+    "aliases": ["saffola", "saffola oil", "heart oil", "refined oil", "saffola gold"]
+  },
+  {
+    "name": "Washing Powder",
+    "brand": "Surf Excel",
+    "category": "detergent",
+    "sold_as": "pack",
+    "unit": "g",
+    "pack_size": 500.0,
+    "price": 95.0,
+    "aliases": ["surf excel", "surf", "detergent", "washing powder", "clothes wash", "kazhuvai podi"]
+  },
+  {
+    "name": "Washing Powder",
+    "brand": "Ariel",
+    "category": "detergent",
+    "sold_as": "pack",
+    "unit": "g",
+    "pack_size": 500.0,
+    "price": 110.0,
+    "aliases": ["ariel", "ariel washing powder", "ariel detergent", "ariel powder"]
+  },
+  {
+    "name": "Dish Wash Bar",
+    "brand": "Vim",
+    "category": "detergent",
+    "sold_as": "pack",
+    "unit": "piece",
+    "pack_size": 1.0,
+    "price": 25.0,
+    "aliases": ["vim", "vim bar", "dish wash", "vessel wash", "paaththiram thoikka", "bartan soap"]
+  },
+  {
+    "name": "Noodles",
+    "brand": "Maggi",
+    "category": "snack",
+    "sold_as": "pack",
+    "unit": "piece",
+    "pack_size": 1.0,
+    "price": 14.0,
+    "aliases": ["maggi", "noodles", "maggi noodles", "instant noodles", "2 minute noodles"]
+  },
+  {
+    "name": "Tamarind",
+    "brand": null,
+    "category": "spice",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 160.0,
+    "aliases": ["tamarind", "puli", "imli", "tamarind paste", "imli ball", "puli thuni"]
+  },
+  {
+    "name": "Jaggery",
+    "brand": null,
+    "category": "sugar",
+    "sold_as": "loose",
+    "unit": "kg",
+    "pack_size": null,
+    "price": 65.0,
+    "aliases": ["jaggery", "vellam", "gur", "gud", "palm sugar", "sugarcane jaggery", "bella"]
+  }
+]
