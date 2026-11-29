@@ -133,7 +133,9 @@ def test_ask_customer(db_session):
 
 def test_post_agent_returns_503_when_no_key(monkeypatch, tmp_path):
     import backend.database as db
+    import backend.main as main_mod
 
+    main_mod._agent_rate_buckets.clear()
     monkeypatch.setattr(db, "DATA_DIR", tmp_path)
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "test.db")
     monkeypatch.setattr(db, "ENGINE", None)
@@ -145,3 +147,24 @@ def test_post_agent_returns_503_when_no_key(monkeypatch, tmp_path):
         resp = client.post("/api/agent", json={"transcript": "2 kg ponni rice", "bill": {}})
     assert resp.status_code == 503
     assert resp.json() == {"error": "AI key not set"}
+
+
+def test_post_agent_rate_limit_10_per_minute(monkeypatch, tmp_path):
+    import backend.database as db
+    import backend.main as main_mod
+
+    main_mod._agent_rate_buckets.clear()
+    monkeypatch.setattr(db, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "test.db")
+    monkeypatch.setattr(db, "ENGINE", None)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+
+    with TestClient(app) as client:
+        for _ in range(10):
+            r = client.post("/api/agent", json={"transcript": "hi", "bill": {}})
+            assert r.status_code == 503  # allowed through rate limiter, hits no-key check
+        r11 = client.post("/api/agent", json={"transcript": "hi", "bill": {}})
+    assert r11.status_code == 429
+    assert "Rate limit exceeded" in r11.json()["error"]
+    main_mod._agent_rate_buckets.clear()

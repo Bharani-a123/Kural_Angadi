@@ -163,7 +163,7 @@ def _make_groq(api_key: str, model_name: str = ""):
     from pydantic_ai.providers.groq import GroqProvider
 
     return GroqModel(
-        model_name or "llama-3.3-70b-versatile",
+        model_name or os.environ.get("GROQ_MODEL", "").strip() or "qwen/qwen3.8-27b",
         provider=GroqProvider(api_key=api_key),
     )
 

@@ -40,6 +40,12 @@ export default function Customer() {
   const [agentError, setAgentError] = useState("");
   const [totalKey, setTotalKey] = useState(0); // triggers pulse animation
 
+  // Order confirmation state
+  const [paymentMethod, setPaymentMethod] = useState("cash");
+  const [confirming, setConfirming] = useState(false);
+  const [confirmError, setConfirmError] = useState("");
+  const [confirmedOrder, setConfirmedOrder] = useState(null);
+
   const recognitionRef = useRef(null);
   const pendingTranscriptRef = useRef(""); // accumulates text to send
 
@@ -91,6 +97,11 @@ export default function Customer() {
           body: JSON.stringify({ transcript: text, bill }),
         });
 
+        if (resp.status === 429) {
+          const data = await resp.json().catch(() => ({}));
+          setAgentError(data.error || "Too many requests. Please wait a moment.");
+          return;
+        }
         if (resp.status === 503) {
           const data = await resp.json();
           setAgentError(data.error || "AI key not set");
@@ -363,6 +374,43 @@ export default function Customer() {
     setInterimTranscript("");
     setSpeechError("");
     setAgentError("");
+  };
+
+  // ── Confirm Order ──────────────────────────────────────────────────────────
+  const handleConfirmOrder = async () => {
+    if (bill.items.length === 0 || confirming || loading) return;
+    setConfirming(true);
+    setConfirmError("");
+
+    try {
+      const resp = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: bill.items.map((i) => ({
+            product_id: i.product_id,
+            qty: i.qty,
+            unit: i.unit,
+          })),
+          payment_method: paymentMethod,
+        }),
+      });
+
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        setConfirmError(data.error || `Could not confirm order (${resp.status})`);
+        return;
+      }
+
+      setConfirmedOrder(data);
+      setBill({ items: [], questions: [], unknown: [], total: 0 });
+      setFinalTranscript("");
+      setInterimTranscript("");
+    } catch {
+      setConfirmError("Could not reach server to confirm order.");
+    } finally {
+      setConfirming(false);
+    }
   };
 
   const liveTranscript = [finalTranscript, interimTranscript].filter(Boolean).join(" ");
@@ -705,6 +753,75 @@ export default function Customer() {
               ₹{bill.total.toFixed(2)}
             </span>
           </div>
+
+          {/* Confirmed Order Banner */}
+          {confirmedOrder && (
+            <div className="mt-5 bg-green-50 border border-green-200 rounded-2xl p-4 vf-row-in">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-base font-bold text-green-900">
+                    ✅ Order #{confirmedOrder.id} Confirmed!
+                  </p>
+                  <p className="text-sm text-green-800 mt-0.5">
+                    Total: ₹{Number(confirmedOrder.total).toFixed(2)} ·{" "}
+                    {confirmedOrder.payment_method === "upi" ? "📱 UPI" : "💵 Cash"} · Status:{" "}
+                    <span className="font-semibold">{confirmedOrder.status}</span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setConfirmedOrder(null)}
+                  className="text-xs font-semibold text-green-700 hover:text-green-900 bg-green-100 px-3 py-1.5 rounded-lg"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
+
+          {confirmError && (
+            <div className="mt-4 bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl p-3">
+              {confirmError}
+            </div>
+          )}
+
+          {/* Payment Choice & Confirm Order */}
+          {bill.items.length > 0 && (
+            <div className="mt-5 pt-4 border-t border-gray-100 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm font-semibold text-gray-700">Payment</span>
+                <div className="flex gap-2">
+                  {[
+                    { id: "cash", label: "💵 Cash" },
+                    { id: "upi", label: "📱 UPI" },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setPaymentMethod(opt.id)}
+                      disabled={confirming}
+                      className={`px-4 py-2 rounded-xl text-sm font-semibold border transition-colors ${
+                        paymentMethod === opt.id
+                          ? "bg-orange-100 border-orange-400 text-orange-900"
+                          : "bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleConfirmOrder}
+                disabled={confirming || loading}
+                className="w-full py-4 rounded-xl bg-green-600 hover:bg-green-700 text-white font-bold text-lg shadow-sm transition-colors disabled:opacity-50"
+              >
+                {confirming ? "Confirming…" : `Confirm Order · ₹${bill.total.toFixed(2)}`}
+              </button>
+            </div>
+          )}
         </section>
       </main>
     </div>
