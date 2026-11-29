@@ -97,7 +97,7 @@ class BillingDeps:
 
 MAX_TRANSCRIPT_CHARS = 500
 MAX_QTY = 50.0
-PROVIDER_TIMEOUT_SECONDS = 12.0
+PROVIDER_TIMEOUT_SECONDS = 20.0
 
 _RETRY_REPLIES = {
     "en-IN": "Sorry, I didn't catch that. Could you say it again?",
@@ -318,7 +318,7 @@ def _make_groq(api_key: str, model_name: str = ""):
     from pydantic_ai.providers.groq import GroqProvider
 
     return GroqModel(
-        model_name or os.environ.get("GROQ_MODEL", "").strip() or "qwen/qwen3.8-27b",
+        model_name or os.environ.get("GROQ_MODEL", "").strip() or "openai/gpt-oss-20b",
         provider=GroqProvider(api_key=api_key),
     )
 

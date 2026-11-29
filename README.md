@@ -1,4 +1,4 @@
-# VoiceFirst
+# Kural Angadi (குரல் அங்காடி)
 
 Voice-first grocery billing for Indian counter-service stores.  
 Customers have a hands-free spoken conversation with a friendly AI shop assistant in **English, Tamil, Malayalam, or Hindi** (including Tanglish/Manglish/Hinglish like *"rendu kilo arisi, 1 litre Gold Winner oil, sugar venam"*). The assistant builds an itemised bill using only the shop's product database, asks about unclear items one at a time, reads back the order when done, and confirms it by voice or tap. The shopkeeper sees confirmed orders live on a **New → Packing → Ready** board.

@@ -1,4 +1,4 @@
-# VoiceFirst — project context (read before every task)
+# Kural Angadi (குரல் அங்காடி) — project context (read before every task)
 
 ## Product
 Voice-first grocery billing for medium-sized Indian grocery stores (counter-service).
@@ -136,8 +136,8 @@ ask_customer(question, options)             → clarifying question
 - Fonts (Google Fonts): Poppins (headings), Inter (body), Noto Sans Tamil and
   Noto Sans Malayalam so Indian scripts render properly.
 - Money in Indian format using en-IN formatting (₹1,24,500.00).
-- Customer screen: header with VoiceFirst name, tagline "Speak your order. Check your
-  bill.", status pills; left: large mic with states Listening (pulsing ring),
+- Customer screen: header with Kural Angadi (குரல் அங்காடி) name, tagline "Voice-first grocery
+  billing", status pills; left: large mic with states Listening (pulsing ring),
   Thinking (dots), Speaking (wave), plus chat bubbles (customer / assistant) and a
   language selector; right: receipt-style bill, rows slide in, changed rows flash
   yellow, pending rows yellow with inline option chips, unknown rows soft red, big

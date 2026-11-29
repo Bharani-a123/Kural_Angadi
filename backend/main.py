@@ -38,7 +38,7 @@ from backend.speech import (
     SarvamTranscriptionError,
 )
 
-app = FastAPI(title="VoiceFirst")
+app = FastAPI(title="Kural Angadi")
 
 
 class AgentRequest(BaseModel):

@@ -223,9 +223,17 @@ export default function Shopkeeper() {
               </div>
               <div>
                 <h1 className="text-lg sm:text-xl font-bold text-[#1F6F50] leading-tight">
-                  Shopkeeper Board
+                  Kural Angadi
                 </h1>
-                <p className="text-xs text-gray-500">Live order queue · New → Packing → Ready</p>
+                <p
+                  className="text-[11px] font-medium text-[#1F6F50]/80 leading-tight"
+                  style={{ fontFamily: '"Noto Sans Tamil", sans-serif' }}
+                >
+                  குரல் அங்காடி
+                </p>
+                <p className="text-xs text-gray-500">
+                  Voice-first grocery billing · Shopkeeper Board
+                </p>
               </div>
             </div>
           </div>
