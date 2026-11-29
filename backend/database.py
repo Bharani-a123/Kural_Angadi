@@ -3,6 +3,8 @@ Database models, engine setup, and seeding.
 Tables are created and seed data is loaded automatically on startup if empty.
 SQLite file: /app/data/voicefirst.db  (created by create_db_and_tables())
 """
+from __future__ import annotations
+
 import json
 import os
 from pathlib import Path
@@ -14,6 +16,7 @@ from sqlmodel import Field, Session, SQLModel, create_engine, select
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/app/data"))
 DB_PATH = DATA_DIR / "voicefirst.db"
 ENGINE = None  # initialised in create_db_and_tables()
+CATALOGUE_BY_ID: dict[int, dict] = {}
 
 
 def get_engine():
@@ -22,6 +25,39 @@ def get_engine():
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         ENGINE = create_engine(f"sqlite:///{DB_PATH}", connect_args={"check_same_thread": False})
     return ENGINE
+
+
+def product_to_dict(p: Product) -> dict:
+    """Convert a SQLModel Product row into a plain, thread-safe dict."""
+    display_name = f"{p.brand} {p.name}" if p.brand else p.name
+    return {
+        "id": p.id,
+        "name": p.name,
+        "brand": p.brand,
+        "category": p.category,
+        "sold_as": p.sold_as,
+        "unit": p.unit,
+        "pack_size": p.pack_size,
+        "price": float(p.price),
+        "aliases": p.aliases,
+        "display_name": display_name,
+    }
+
+
+def refresh_product_cache() -> dict[int, dict]:
+    """Load all products from SQLite into the in-memory catalogue cache."""
+    global CATALOGUE_BY_ID
+    with Session(get_engine()) as session:
+        rows = session.exec(select(Product)).all()
+        CATALOGUE_BY_ID = {p.id: product_to_dict(p) for p in rows if p.id is not None}
+    return CATALOGUE_BY_ID
+
+
+def get_catalogue() -> dict[int, dict]:
+    """Return the in-memory product catalogue, loading once if empty."""
+    if not CATALOGUE_BY_ID:
+        return refresh_product_cache()
+    return CATALOGUE_BY_ID
 
 
 # ── Models ────────────────────────────────────────────────────────────────────
@@ -72,22 +108,47 @@ def create_db_and_tables():
 
 def seed_products():
     """
-    Load seed_products.json and insert every product if the table is empty.
-    Safe to call every startup — does nothing when rows already exist.
+    Load seed_products.json and insert every product if the table is empty,
+    or sync aliases for existing seed products without creating duplicates.
     """
     seed_file = Path(__file__).parent / "seed_products.json"
     if not seed_file.exists():
         return
 
     with Session(get_engine()) as session:
-        existing = session.exec(select(Product)).first()
-        if existing:
-            return  # already seeded
-
+        existing_rows = session.exec(select(Product)).all()
         products = json.loads(seed_file.read_text(encoding="utf-8"))
+
+        if not existing_rows:
+            for p in products:
+                aliases = p.pop("aliases", [])
+                product = Product(**p, aliases_json=json.dumps(aliases, ensure_ascii=False))
+                session.add(product)
+            session.commit()
+            print(f"[DB] Seeded {len(products)} products.")
+            refresh_product_cache()
+            return
+
+        # Sync aliases on existing DB without creating duplicates
+        by_key = {
+            (r.name, r.brand, r.sold_as, r.pack_size): r
+            for r in existing_rows
+        }
+        updated = 0
         for p in products:
             aliases = p.pop("aliases", [])
-            product = Product(**p, aliases_json=json.dumps(aliases, ensure_ascii=False))
-            session.add(product)
-        session.commit()
-        print(f"[DB] Seeded {len(products)} products.")
+            key = (p["name"], p.get("brand"), p["sold_as"], p.get("pack_size"))
+            row = by_key.get(key)
+            new_aliases_json = json.dumps(aliases, ensure_ascii=False)
+            if row is None:
+                session.add(Product(**p, aliases_json=new_aliases_json))
+                updated += 1
+            elif row.aliases_json != new_aliases_json:
+                row.aliases_json = new_aliases_json
+                session.add(row)
+                updated += 1
+
+        if updated:
+            session.commit()
+            print(f"[DB] Synced aliases for {updated} products.")
+    refresh_product_cache()

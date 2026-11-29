@@ -3,27 +3,36 @@ import json
 import os
 import time
 from collections import defaultdict, deque
-from datetime import datetime, timezone
 from pathlib import Path
-from typing import Deque, Dict, List, Set
+from typing import Deque, Dict, List, Optional
 
-from fastapi import FastAPI, Depends, File, Request, UploadFile
+from fastapi import FastAPI, Depends, File, Form, Request, UploadFile
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 from sqlmodel import Session, select
 from sse_starlette.sse import EventSourceResponse
 
-from backend.agent import Bill, MissingAPIKeyError, run_billing_agent
+from backend.agent import AgentResponse, Bill, MissingAPIKeyError, run_billing_agent
 from backend.database import (
     Order,
     Product,
     create_db_and_tables,
+    get_catalogue,
     seed_products,
     get_session,
 )
+from backend.orders import (
+    OrderValidationError,
+    VALID_ORDER_STATUSES,
+    _order_subscribers,
+    broadcast_order_event,
+    save_verified_order,
+    serialize_order,
+)
 from backend.speech import (
-    transcribe,
+    synthesize_speech,
+    transcribe_with_language,
     sarvam_available,
     SarvamKeyMissing,
     SarvamTranscriptionError,
@@ -35,6 +44,11 @@ app = FastAPI(title="VoiceFirst")
 class AgentRequest(BaseModel):
     transcript: str
     bill: Bill = Bill()
+    recent_turns: list = []
+    active_question_id: Optional[str] = None
+    language: str = "en-IN"
+    state: str = "ordering"
+    payment_method: str = "cash"
 
 
 class OrderItemInput(BaseModel):
@@ -52,11 +66,10 @@ class UpdateOrderStatusRequest(BaseModel):
     status: str
 
 
-VALID_ORDER_STATUSES = {"New", "Packing", "Ready"}
-VALID_PAYMENT_METHODS = {"cash", "upi"}
+class TTSRequest(BaseModel):
+    text: str
+    language: str = "en-IN"
 
-# In-memory SSE subscriber queues (single Uvicorn worker per AGENTS.md)
-_order_subscribers: Set[asyncio.Queue] = set()
 
 # Sliding-window rate limiter for /api/agent: max 10 requests per 60s per client
 AGENT_RATE_LIMIT = 10
@@ -75,22 +88,6 @@ def _check_agent_rate_limit(client_ip: str) -> bool:
     bucket.append(now)
     return True
 
-
-def _serialize_order(order: Order) -> dict:
-    return {
-        "id": order.id,
-        "items": order.items,
-        "total": order.total,
-        "status": order.status,
-        "payment_method": order.payment_method,
-        "created_at": order.created_at,
-    }
-
-
-def _broadcast_order_event(event_type: str, order_data: dict) -> None:
-    payload = {"type": event_type, "order": order_data}
-    for queue in list(_order_subscribers):
-        queue.put_nowait(payload)
 
 FRONTEND_DIST = Path(__file__).parent.parent / "frontend" / "dist"
 
@@ -133,12 +130,8 @@ def get_products(session: Session = Depends(get_session)):
     ]
 
 
-@app.post("/api/agent", response_model=Bill)
-async def post_agent(
-    req: AgentRequest,
-    request: Request,
-    session: Session = Depends(get_session),
-):
+@app.post("/api/agent", response_model=AgentResponse)
+async def post_agent(req: AgentRequest, request: Request):
     client_ip = request.client.host if request.client else "unknown"
     if not _check_agent_rate_limit(client_ip):
         return JSONResponse(
@@ -146,17 +139,27 @@ async def post_agent(
             content={"error": "Rate limit exceeded (max 10 requests/minute). Please wait a moment."},
         )
     try:
-        return await run_billing_agent(req.transcript, req.bill, session)
+        return await run_billing_agent(
+            req.transcript,
+            req.bill,
+            catalogue=get_catalogue(),
+            active_question_id=req.active_question_id,
+            language=req.language,
+            recent_turns=req.recent_turns,
+            current_state=req.state,
+            payment_method=req.payment_method,
+        )
     except MissingAPIKeyError:
         return JSONResponse(status_code=503, content={"error": "AI key not set"})
-    except TimeoutError:
-        return JSONResponse(status_code=504, content={"error": "AI agent timed out"})
     except Exception as exc:
         return JSONResponse(status_code=502, content={"error": f"AI provider error: {str(exc)[:180]}"})
 
 
 @app.post("/api/speech")
-async def post_speech(file: UploadFile = File(...)):
+async def post_speech(
+    file: UploadFile = File(...),
+    language: Optional[str] = Form(None),
+):
     """Transcribe audio via Sarvam AI STT."""
     if not sarvam_available():
         return JSONResponse(
@@ -172,7 +175,11 @@ async def post_speech(file: UploadFile = File(...)):
         return JSONResponse(status_code=400, content={"error": "Audio file too large (max 10 MB)"})
 
     try:
-        transcript = await transcribe(audio_bytes, filename=file.filename or "audio.webm")
+        transcript, detected_lang = await transcribe_with_language(
+            audio_bytes,
+            filename=file.filename or "audio.webm",
+            language_code=language,
+        )
     except SarvamKeyMissing:
         return JSONResponse(status_code=503, content={"error": "Sarvam API key not set"})
     except SarvamTranscriptionError as exc:
@@ -186,7 +193,34 @@ async def post_speech(file: UploadFile = File(...)):
             content={"error": "Sarvam transcription failed unexpectedly"},
         )
 
-    return {"transcript": transcript}
+    return {"transcript": transcript, "text": transcript, "language": detected_lang}
+
+
+@app.post("/api/tts")
+async def post_tts(req: TTSRequest):
+    """Synthesize speech via Sarvam AI TTS and return WAV audio."""
+    if not sarvam_available():
+        return JSONResponse(status_code=503, content={"error": "key not set"})
+
+    if not req.text.strip():
+        return JSONResponse(status_code=400, content={"error": "Text cannot be empty"})
+
+    try:
+        audio_bytes = await synthesize_speech(req.text, language=req.language)
+    except SarvamKeyMissing:
+        return JSONResponse(status_code=503, content={"error": "key not set"})
+    except SarvamTranscriptionError as exc:
+        return JSONResponse(
+            status_code=502,
+            content={"error": f"Sarvam TTS failed: {exc.detail[:200]}"},
+        )
+    except Exception:
+        return JSONResponse(
+            status_code=502,
+            content={"error": "Sarvam TTS failed unexpectedly"},
+        )
+
+    return Response(content=audio_bytes, media_type="audio/wav")
 
 
 # ── Orders & SSE ──────────────────────────────────────────────────────────────
@@ -194,66 +228,21 @@ async def post_speech(file: UploadFile = File(...)):
 @app.post("/api/orders")
 def create_order(req: CreateOrderRequest, session: Session = Depends(get_session)):
     """Confirm and save an order after re-checking every price against the DB."""
-    if not req.items:
-        return JSONResponse(status_code=400, content={"error": "Order must contain at least one item"})
-
-    payment = req.payment_method.strip().lower()
-    if payment not in VALID_PAYMENT_METHODS:
-        return JSONResponse(status_code=400, content={"error": "Payment method must be 'cash' or 'upi'"})
-
-    verified_items = []
-    total = 0.0
-
-    for item in req.items:
-        product = session.get(Product, item.product_id)
-        if product is None:
-            return JSONResponse(
-                status_code=400,
-                content={"error": f"Product id {item.product_id} not found"},
-            )
-        if item.qty <= 0 or item.qty > 50:
-            return JSONResponse(
-                status_code=400,
-                content={"error": f"Invalid quantity {item.qty} for {product.name}"},
-            )
-
-        unit_price = float(product.price)
-        line_total = round(float(item.qty) * unit_price, 2)
-        total = round(total + line_total, 2)
-        display_name = f"{product.brand} {product.name}" if product.brand else product.name
-
-        verified_items.append(
-            {
-                "product_id": product.id,
-                "name": display_name,
-                "qty": float(item.qty),
-                "unit": item.unit or product.unit,
-                "unit_price": unit_price,
-                "line_total": line_total,
-            }
+    try:
+        return save_verified_order(
+            session,
+            [i.model_dump() for i in req.items],
+            req.payment_method,
         )
-
-    order = Order(
-        items_json=json.dumps(verified_items, ensure_ascii=False),
-        total=total,
-        status="New",
-        payment_method=payment,
-        created_at=datetime.now(timezone.utc).isoformat(),
-    )
-    session.add(order)
-    session.commit()
-    session.refresh(order)
-
-    order_data = _serialize_order(order)
-    _broadcast_order_event("order_created", order_data)
-    return order_data
+    except OrderValidationError as exc:
+        return JSONResponse(status_code=400, content={"error": str(exc)})
 
 
 @app.get("/api/orders")
 def list_orders(session: Session = Depends(get_session)):
     """Return all confirmed orders, newest first."""
     orders = session.exec(select(Order).order_by(Order.id.desc())).all()
-    return [_serialize_order(o) for o in orders]
+    return [serialize_order(o) for o in orders]
 
 
 @app.patch("/api/orders/{order_id}")
@@ -278,8 +267,8 @@ def update_order_status(
     session.commit()
     session.refresh(order)
 
-    order_data = _serialize_order(order)
-    _broadcast_order_event("order_updated", order_data)
+    order_data = serialize_order(order)
+    broadcast_order_event("order_updated", order_data)
     return order_data
 
 

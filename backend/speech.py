@@ -4,12 +4,16 @@ Calls https://api.sarvam.ai/speech-to-text with the saaras:v4 model.
 Returns the transcript string on success, raises on error.
 """
 
+import base64
 import os
 
 import httpx
 
 SARVAM_API_URL = "https://api.sarvam.ai/speech-to-text"
 SARVAM_MODEL = "saaras:v4"
+SARVAM_TTS_URL = "https://api.sarvam.ai/text-to-speech"
+SARVAM_TTS_MODEL = "bulbul:v3"
+SARVAM_TTS_SPEAKER = "priya"
 SARVAM_TIMEOUT = 15.0  # seconds
 
 
@@ -31,20 +35,12 @@ def sarvam_available() -> bool:
     return bool(os.environ.get("SARVAM_API_KEY", "").strip())
 
 
-async def transcribe(audio_bytes: bytes, filename: str = "audio.webm") -> str:
-    """Send audio to Sarvam STT and return the transcript text.
-
-    Args:
-        audio_bytes: Raw audio file bytes (webm, wav, mp3, etc.).
-        filename: Original filename for the multipart upload.
-
-    Returns:
-        Transcript string.
-
-    Raises:
-        SarvamKeyMissing: If SARVAM_API_KEY is not set.
-        SarvamTranscriptionError: If the API returns a non-200 status.
-    """
+async def transcribe_with_language(
+    audio_bytes: bytes,
+    filename: str = "audio.webm",
+    language_code: str | None = None,
+) -> tuple[str, str]:
+    """Send audio to Sarvam STT and return (transcript, language_code)."""
     api_key = os.environ.get("SARVAM_API_KEY", "").strip()
     if not api_key:
         raise SarvamKeyMissing("SARVAM_API_KEY is not set")
@@ -61,11 +57,15 @@ async def transcribe(audio_bytes: bytes, filename: str = "audio.webm") -> str:
     }
     mime = mime_map.get(ext, "audio/webm")
 
+    form_fields = {"model": SARVAM_MODEL, "mode": "transcribe"}
+    if language_code in {"ta-IN", "ml-IN", "hi-IN", "en-IN"}:
+        form_fields["language_code"] = language_code
+
     async with httpx.AsyncClient(timeout=SARVAM_TIMEOUT) as client:
         resp = await client.post(
             SARVAM_API_URL,
             headers={"api-subscription-key": api_key},
-            data={"model": SARVAM_MODEL, "mode": "transcribe"},
+            data=form_fields,
             files={"file": (filename, audio_bytes, mime)},
         )
 
@@ -74,4 +74,52 @@ async def transcribe(audio_bytes: bytes, filename: str = "audio.webm") -> str:
         raise SarvamTranscriptionError(resp.status_code, detail)
 
     data = resp.json()
-    return data.get("transcript", "")
+    transcript = data.get("transcript", "")
+    lang = data.get("language_code") or language_code or "en-IN"
+    if lang not in {"ta-IN", "ml-IN", "hi-IN", "en-IN"}:
+        lang = language_code if language_code in {"ta-IN", "ml-IN", "hi-IN", "en-IN"} else "en-IN"
+    return transcript, lang
+
+
+async def transcribe(audio_bytes: bytes, filename: str = "audio.webm") -> str:
+    """Send audio to Sarvam STT and return the transcript text."""
+    transcript, _ = await transcribe_with_language(audio_bytes, filename=filename)
+    return transcript
+
+
+async def synthesize_speech(text: str, language: str = "en-IN") -> bytes:
+    """Convert text to WAV audio bytes via Sarvam AI Bulbul TTS."""
+    api_key = os.environ.get("SARVAM_API_KEY", "").strip()
+    if not api_key:
+        raise SarvamKeyMissing("SARVAM_API_KEY is not set")
+
+    clean_text = text.strip()[:2500]
+    if not clean_text:
+        raise ValueError("Text cannot be empty")
+
+    lang_code = language if language in {"ta-IN", "ml-IN", "hi-IN", "en-IN"} else "en-IN"
+
+    async with httpx.AsyncClient(timeout=SARVAM_TIMEOUT) as client:
+        resp = await client.post(
+            SARVAM_TTS_URL,
+            headers={
+                "api-subscription-key": api_key,
+                "Content-Type": "application/json",
+            },
+            json={
+                "text": clean_text,
+                "language_code": lang_code,
+                "model": SARVAM_TTS_MODEL,
+                "speaker": SARVAM_TTS_SPEAKER,
+            },
+        )
+
+    if resp.status_code != 200:
+        raise SarvamTranscriptionError(resp.status_code, resp.text[:300])
+
+    data = resp.json()
+    audios = data.get("audios") or []
+    if not audios:
+        raise SarvamTranscriptionError(502, "Sarvam TTS returned no audio")
+
+    return base64.b64decode(audios[0])

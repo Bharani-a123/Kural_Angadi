@@ -1,30 +1,34 @@
 """
-Unit tests for VoiceFirst billing agent tool validation & API key handling.
+Unit tests for VoiceFirst billing agent tool validation, concurrency & API key handling.
 Runs completely offline without any LLM API key.
 """
-import os
+import asyncio
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic_ai import ModelRetry
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, SQLModel, create_engine, select
 
 from backend.agent import (
+    AddItemInput,
     Bill,
+    BillItem,
     BillingDeps,
-    add_item,
+    add_items,
+    add_pending_item,
+    answer_question,
     ask_customer,
     remove_item,
     search_products,
     update_quantity,
 )
-from backend.database import Product
+from backend.database import Product, product_to_dict
 from backend.main import app
 
 
 @pytest.fixture
-def db_session():
+def catalogue():
     engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
     SQLModel.metadata.create_all(engine)
     with Session(engine) as session:
@@ -55,15 +59,27 @@ def db_session():
             )
         )
         session.commit()
-        yield session
+        rows = session.exec(select(Product)).all()
+        return {p.id: product_to_dict(p) for p in rows}
 
 
-def _make_ctx(session: Session, bill: Bill | None = None):
-    return SimpleNamespace(deps=BillingDeps(session=session, bill=bill or Bill()))
+def _make_ctx(catalogue: dict, bill: Bill | None = None):
+    return SimpleNamespace(deps=BillingDeps(catalogue=catalogue, bill=bill or Bill()))
 
 
-def test_search_products_rapidfuzz(db_session):
-    ctx = _make_ctx(db_session)
+def _reset_test_db(monkeypatch, tmp_path):
+    import backend.database as db
+    import backend.main as main_mod
+
+    main_mod._agent_rate_buckets.clear()
+    monkeypatch.setattr(db, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "test.db")
+    monkeypatch.setattr(db, "ENGINE", None)
+    monkeypatch.setattr(db, "CATALOGUE_BY_ID", {})
+
+
+def test_search_products_rapidfuzz(catalogue):
+    ctx = _make_ctx(catalogue)
     results = search_products(ctx, "ponni arisi")
     assert len(results) >= 1
     assert results[0]["product_id"] == 1
@@ -71,44 +87,50 @@ def test_search_products_rapidfuzz(db_session):
     assert results[0]["tier"] == "auto"
 
 
-def test_add_item_bad_product_id(db_session):
-    ctx = _make_ctx(db_session)
+def test_add_items_bad_product_id(catalogue):
+    ctx = _make_ctx(catalogue)
     with pytest.raises(ModelRetry, match="does not exist"):
-        add_item(ctx, product_id=999, qty=1, unit="kg")
+        add_items(ctx, [AddItemInput(product_id=999, qty=1, unit="kg")])
 
 
-def test_add_item_qty_zero(db_session):
-    ctx = _make_ctx(db_session)
+def test_add_items_qty_zero(catalogue):
+    ctx = _make_ctx(catalogue)
     with pytest.raises(ModelRetry, match="invalid"):
-        add_item(ctx, product_id=1, qty=0, unit="kg")
+        add_items(ctx, [AddItemInput(product_id=1, qty=0, unit="kg")])
 
 
-def test_add_item_qty_over_50(db_session):
-    ctx = _make_ctx(db_session)
+def test_add_items_qty_over_50(catalogue):
+    ctx = _make_ctx(catalogue)
     with pytest.raises(ModelRetry, match="invalid"):
-        add_item(ctx, product_id=1, qty=100, unit="kg")
+        add_items(ctx, [AddItemInput(product_id=1, qty=100, unit="kg")])
 
 
-def test_add_item_wrong_unit_loose(db_session):
-    ctx = _make_ctx(db_session)
+def test_add_items_wrong_unit_loose(catalogue):
+    ctx = _make_ctx(catalogue)
     with pytest.raises(ModelRetry, match="Invalid unit"):
-        add_item(ctx, product_id=1, qty=2, unit="piece")
+        add_items(ctx, [AddItemInput(product_id=1, qty=2, unit="piece")])
 
 
-def test_add_item_wrong_unit_pack(db_session):
-    ctx = _make_ctx(db_session)
+def test_add_items_wrong_unit_pack(catalogue):
+    ctx = _make_ctx(catalogue)
     with pytest.raises(ModelRetry, match="Invalid unit"):
-        add_item(ctx, product_id=2, qty=1, unit="kg")
+        add_items(ctx, [AddItemInput(product_id=2, qty=1, unit="kg")])
 
 
-def test_add_update_remove_computes_python_total(db_session):
-    ctx = _make_ctx(db_session)
-    add_item(ctx, product_id=1, qty=2, unit="kg")
-    assert ctx.deps.bill.total == 104.0
+def test_add_update_remove_computes_python_total(catalogue):
+    ctx = _make_ctx(catalogue)
+    add_items(
+        ctx,
+        [
+            AddItemInput(product_id=1, qty=2, unit="kg"),
+            AddItemInput(product_id=2, qty=1, unit="litre"),
+        ],
+    )
+    assert ctx.deps.bill.total == 259.0
     assert ctx.deps.bill.items[0].unit_price == 52.0
 
     update_quantity(ctx, product_id=1, qty=3)
-    assert ctx.deps.bill.total == 156.0
+    assert ctx.deps.bill.total == 311.0
 
     with pytest.raises(ModelRetry, match="invalid"):
         update_quantity(ctx, product_id=1, qty=0)
@@ -117,28 +139,26 @@ def test_add_update_remove_computes_python_total(db_session):
         update_quantity(ctx, product_id=1, qty=100)
 
     remove_item(ctx, product_id=1)
-    assert ctx.deps.bill.items == []
-    assert ctx.deps.bill.total == 0.0
+    assert len(ctx.deps.bill.items) == 1
+    assert ctx.deps.bill.total == 155.0
 
     with pytest.raises(ModelRetry, match="not in the current bill"):
         remove_item(ctx, product_id=1)
 
 
-def test_ask_customer(db_session):
-    ctx = _make_ctx(db_session)
+def test_ask_customer(catalogue):
+    ctx = _make_ctx(catalogue)
     ask_customer(ctx, "Which rice?", ["Ponni Rice", "Sona Masoori Rice"])
     assert len(ctx.deps.bill.questions) == 1
-    assert ctx.deps.bill.questions[0].options == ["Ponni Rice", "Sona Masoori Rice"]
+    q = ctx.deps.bill.questions[0]
+    assert q.id == "q_1"
+    assert q.item_index == -1
+    assert [o.name for o in q.options] == ["Ponni Rice", "Sona Masoori Rice"]
+    assert q.options[0].product_id == 1
 
 
 def test_post_agent_returns_503_when_no_key(monkeypatch, tmp_path):
-    import backend.database as db
-    import backend.main as main_mod
-
-    main_mod._agent_rate_buckets.clear()
-    monkeypatch.setattr(db, "DATA_DIR", tmp_path)
-    monkeypatch.setattr(db, "DB_PATH", tmp_path / "test.db")
-    monkeypatch.setattr(db, "ENGINE", None)
+    _reset_test_db(monkeypatch, tmp_path)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setenv("LLM_PROVIDER", "gemini")
@@ -150,21 +170,573 @@ def test_post_agent_returns_503_when_no_key(monkeypatch, tmp_path):
 
 
 def test_post_agent_rate_limit_10_per_minute(monkeypatch, tmp_path):
-    import backend.database as db
     import backend.main as main_mod
 
-    main_mod._agent_rate_buckets.clear()
-    monkeypatch.setattr(db, "DATA_DIR", tmp_path)
-    monkeypatch.setattr(db, "DB_PATH", tmp_path / "test.db")
-    monkeypatch.setattr(db, "ENGINE", None)
+    _reset_test_db(monkeypatch, tmp_path)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
 
     with TestClient(app) as client:
         for _ in range(10):
             r = client.post("/api/agent", json={"transcript": "hi", "bill": {}})
-            assert r.status_code == 503  # allowed through rate limiter, hits no-key check
+            assert r.status_code == 503
         r11 = client.post("/api/agent", json={"transcript": "hi", "bill": {}})
     assert r11.status_code == 429
     assert "Rate limit exceeded" in r11.json()["error"]
     main_mod._agent_rate_buckets.clear()
+
+
+def test_add_pending_item_and_answer_question_in_place(catalogue):
+    ctx = _make_ctx(catalogue)
+    add_items(ctx, [AddItemInput(product_id=2, qty=1, unit="litre")])
+    res = add_pending_item(ctx, spoken_name="rice", qty=3, unit="kg", option_product_ids=[1])
+    assert res["status"] == "pending"
+    assert res["item_index"] == 1
+    assert len(ctx.deps.bill.items) == 2
+    assert ctx.deps.bill.items[1].status == "pending"
+    assert ctx.deps.bill.items[1].qty == 3
+    assert ctx.deps.bill.total == 155.0
+
+    q_id = res["question_id"]
+    ans = answer_question(ctx, question_id=q_id, product_id=1)
+    assert ans["status"] == "ok"
+    resolved = ctx.deps.bill.items[1]
+    assert resolved.status == "ok"
+    assert resolved.product_id == 1
+    assert resolved.qty == 3.0
+    assert resolved.line_total == 156.0
+    assert ctx.deps.bill.total == 311.0
+    assert ctx.deps.bill.questions == []
+
+
+def test_fast_path_resolves_without_llm_key(monkeypatch, tmp_path):
+    _reset_test_db(monkeypatch, tmp_path)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+
+    bill_payload = {
+        "items": [
+            {
+                "product_id": None,
+                "name": "rice",
+                "spoken_name": "rice",
+                "qty": 2.0,
+                "unit": "kg",
+                "unit_price": 0.0,
+                "line_total": 0.0,
+                "status": "pending",
+                "question_id": "q_1",
+            }
+        ],
+        "questions": [
+            {
+                "id": "q_1",
+                "item_index": 0,
+                "text": "Which rice?",
+                "options": [{"product_id": 1, "name": "Ponni Rice"}],
+            }
+        ],
+        "unknown": [],
+        "total": 0.0,
+    }
+
+    with TestClient(app) as client:
+        resp = client.post(
+            "/api/agent",
+            json={"transcript": "ponni", "bill": bill_payload, "active_question_id": "q_1"},
+        )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["bill"]["items"][0]["status"] == "ok"
+    assert data["bill"]["items"][0]["product_id"] == 1
+    assert data["bill"]["items"][0]["qty"] == 2.0
+    assert data["bill"]["total"] == 104.0
+    assert data["bill"]["questions"] == []
+    assert data["active_question_id"] is None
+
+
+def test_reply_never_mentions_price_or_total():
+    from backend.agent import _detect_language, _sanitize_reply
+
+    bill = Bill(
+        items=[
+            BillItem(
+                product_id=1,
+                name="Ponni Rice",
+                spoken_name="ponni",
+                qty=2.0,
+                unit="kg",
+                unit_price=52.0,
+                line_total=104.0,
+                status="ok",
+            )
+        ],
+        total=104.0,
+    )
+    sanitized = _sanitize_reply("Added Ponni Rice, total is ₹104.00.", bill)
+    assert "104" not in sanitized
+    assert "₹" not in sanitized
+    assert "total" not in sanitized.lower()
+
+    assert _detect_language("rendu kilo arisi") == "ta-IN"
+    assert _detect_language("பொன்னி அரிசி") == "ta-IN"
+    assert _detect_language("പഞ്ചസാര") == "ml-IN"
+    assert _detect_language("दो किलो चावल") == "hi-IN"
+    assert _detect_language("2 kg sugar") == "en-IN"
+
+
+def test_multiple_pending_questions_spoken_order_and_reask(catalogue):
+    from backend.agent import _order_questions_by_spoken_position, _sanitize_reply
+
+    ctx = _make_ctx(catalogue)
+    r1 = add_pending_item(ctx, spoken_name="rice", qty=2, unit="kg", option_product_ids=[1])
+    r2 = add_pending_item(ctx, spoken_name="oil", qty=1, unit="litre", option_product_ids=[2])
+    _order_questions_by_spoken_position(ctx.deps.bill)
+
+    assert [q.id for q in ctx.deps.bill.questions] == [r1["question_id"], r2["question_id"]]
+
+    reasked = _sanitize_reply("Added Sugar to your bill.", ctx.deps.bill)
+    assert ctx.deps.bill.questions[0].text in reasked
+
+    answer_question(ctx, question_id=r1["question_id"], product_id=1)
+    assert len(ctx.deps.bill.questions) == 1
+    assert ctx.deps.bill.questions[0].id == r2["question_id"]
+
+
+def test_post_agent_accepts_recent_turns_on_fast_path(monkeypatch, tmp_path):
+    _reset_test_db(monkeypatch, tmp_path)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+
+    bill_payload = {
+        "items": [
+            {
+                "product_id": None,
+                "name": "rice",
+                "spoken_name": "rice",
+                "qty": 2.0,
+                "unit": "kg",
+                "unit_price": 0.0,
+                "line_total": 0.0,
+                "status": "pending",
+                "question_id": "q_1",
+            }
+        ],
+        "questions": [
+            {
+                "id": "q_1",
+                "item_index": 0,
+                "text": "Which rice?",
+                "options": [{"product_id": 1, "name": "Ponni Rice"}],
+            }
+        ],
+        "unknown": [],
+        "total": 0.0,
+    }
+    turns = [{"role": "customer", "text": f"turn {i}"} for i in range(8)]
+    with TestClient(app) as client:
+        resp = client.post(
+            "/api/agent",
+            json={
+                "transcript": "ponni",
+                "bill": bill_payload,
+                "active_question_id": "q_1",
+                "recent_turns": turns,
+            },
+        )
+    assert resp.status_code == 200
+    assert resp.json()["bill"]["items"][0]["status"] == "ok"
+
+
+def test_voice_finishing_flow_done_confirm_and_no(monkeypatch, tmp_path):
+    _reset_test_db(monkeypatch, tmp_path)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+
+    bill_with_pending = {
+        "items": [
+            {
+                "product_id": None,
+                "name": "rice",
+                "spoken_name": "rice",
+                "qty": 2.0,
+                "unit": "kg",
+                "unit_price": 0.0,
+                "line_total": 0.0,
+                "status": "pending",
+                "question_id": "q_1",
+            }
+        ],
+        "questions": [
+            {
+                "id": "q_1",
+                "item_index": 0,
+                "text": "Which rice?",
+                "options": [{"product_id": 1, "name": "Ponni Rice"}],
+            }
+        ],
+        "unknown": [],
+        "total": 0.0,
+    }
+
+    ok_bill = {
+        "items": [
+            {
+                "product_id": 1,
+                "name": "Ponni Rice",
+                "spoken_name": "Ponni Rice",
+                "qty": 2.0,
+                "unit": "kg",
+                "unit_price": 999.0,
+                "line_total": 1998.0,
+                "status": "ok",
+                "question_id": None,
+            }
+        ],
+        "questions": [],
+        "unknown": [],
+        "total": 1998.0,
+    }
+
+    with TestClient(app) as client:
+        r_pend = client.post("/api/agent", json={"transcript": "pothum", "bill": bill_with_pending})
+        assert r_pend.status_code == 200
+        assert r_pend.json()["state"] == "clarifying"
+        assert r_pend.json()["active_question_id"] == "q_1"
+
+        r_conf = client.post("/api/agent", json={"transcript": "pothum", "bill": ok_bill})
+        assert r_conf.status_code == 200
+        d_conf = r_conf.json()
+        assert d_conf["state"] == "confirming"
+        assert "2 kg Ponni Rice" in d_conf["reply"]
+        assert "104.00" in d_conf["reply"]
+
+        r_no = client.post("/api/agent", json={"transcript": "no", "bill": ok_bill, "state": "confirming"})
+        assert r_no.status_code == 200
+        assert r_no.json()["state"] == "ordering"
+
+        r_yes = client.post(
+            "/api/agent",
+            json={"transcript": "aamaa", "bill": ok_bill, "state": "confirming", "payment_method": "upi"},
+        )
+        assert r_yes.status_code == 200
+        d_yes = r_yes.json()
+        assert d_yes["state"] == "done"
+        assert d_yes["order_id"] == 1
+        assert "#1" in d_yes["reply"]
+
+        orders = client.get("/api/orders").json()
+        assert len(orders) == 1
+        assert orders[0]["total"] == 104.0
+        assert orders[0]["payment_method"] == "upi"
+
+
+def test_post_tts_returns_503_when_no_key(monkeypatch, tmp_path):
+    _reset_test_db(monkeypatch, tmp_path)
+    monkeypatch.delenv("SARVAM_API_KEY", raising=False)
+
+    with TestClient(app) as client:
+        resp = client.post("/api/tts", json={"text": "Hello", "language": "en-IN"})
+    assert resp.status_code == 503
+    assert resp.json() == {"error": "key not set"}
+
+
+def test_concurrent_tool_calls_against_catalogue_cache(catalogue):
+    """Run 5 agent tool calls concurrently against the in-memory catalogue cache without DB errors."""
+    async def run_all():
+        ctx1 = _make_ctx(catalogue)
+        ctx2 = _make_ctx(catalogue)
+        ctx3 = _make_ctx(catalogue)
+        ctx4 = _make_ctx(catalogue)
+        ctx5 = _make_ctx(catalogue)
+
+        results = await asyncio.gather(
+            asyncio.to_thread(search_products, ctx1, "ponni arisi"),
+            asyncio.to_thread(search_products, ctx2, "gold winner oil"),
+            asyncio.to_thread(add_items, ctx3, [AddItemInput(product_id=1, qty=2, unit="kg")]),
+            asyncio.to_thread(add_pending_item, ctx4, "rice", 1.5, "kg", [1]),
+            asyncio.to_thread(add_items, ctx5, [AddItemInput(product_id=2, qty=1, unit="litre")]),
+        )
+        assert results[0][0]["product_id"] == 1
+        assert results[1][0]["product_id"] == 2
+        assert results[2]["total"] == 104.0
+        assert results[3]["status"] == "pending"
+        assert results[4]["total"] == 155.0
+
+    asyncio.run(run_all())
+
+
+def test_resolved_question_not_asked_again(monkeypatch, tmp_path):
+    """Resolving a pending question removes it from bill.questions and advances active_question_id."""
+    _reset_test_db(monkeypatch, tmp_path)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+
+    bill = {
+        "items": [
+            {
+                "product_id": None,
+                "name": "rice",
+                "spoken_name": "rice",
+                "qty": 2.0,
+                "unit": "kg",
+                "unit_price": 0.0,
+                "line_total": 0.0,
+                "status": "pending",
+                "question_id": "q_1",
+            },
+            {
+                "product_id": None,
+                "name": "dal",
+                "spoken_name": "dal",
+                "qty": 1.0,
+                "unit": "kg",
+                "unit_price": 0.0,
+                "line_total": 0.0,
+                "status": "pending",
+                "question_id": "q_2",
+            },
+        ],
+        "questions": [
+            {
+                "id": "q_1",
+                "item_index": 0,
+                "text": "Which rice would you like?",
+                "options": [
+                    {"product_id": 1, "name": "Ponni Rice"},
+                    {"product_id": 6, "name": "Idli Rice"},
+                ],
+            },
+            {
+                "id": "q_2",
+                "item_index": 1,
+                "text": "Which dal would you like?",
+                "options": [
+                    {"product_id": 3, "name": "Toor Dal"},
+                ],
+            },
+        ],
+        "total": 0.0,
+        "done_requested": False,
+    }
+
+    with TestClient(app) as client:
+        resp = client.post(
+            "/api/agent",
+            json={
+                "transcript": "ponni",
+                "bill": bill,
+                "active_question_id": "q_1",
+                "language": "ta-IN",
+            },
+        )
+    assert resp.status_code == 200
+    data = resp.json()
+    question_ids = [q["id"] for q in data["bill"]["questions"]]
+    assert "q_1" not in question_ids
+    assert question_ids == ["q_2"]
+    assert data["active_question_id"] == "q_2"
+    assert "Which rice" not in data["reply"]
+    assert "Got it" not in data["reply"]
+
+
+def test_done_intent_leads_to_readback_after_last_answer(monkeypatch, tmp_path):
+    """Saying 'that's all' while pending questions exist remembers done_requested and confirms after last answer."""
+    _reset_test_db(monkeypatch, tmp_path)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+
+    bill = {
+        "items": [
+            {
+                "product_id": None,
+                "name": "rice",
+                "spoken_name": "rice",
+                "qty": 2.0,
+                "unit": "kg",
+                "unit_price": 0.0,
+                "line_total": 0.0,
+                "status": "pending",
+                "question_id": "q_1",
+            },
+        ],
+        "questions": [
+            {
+                "id": "q_1",
+                "item_index": 0,
+                "text": "எந்த அரிசி வேண்டும்?",
+                "options": [
+                    {"product_id": 1, "name": "Ponni Rice"},
+                ],
+            },
+        ],
+        "total": 0.0,
+        "done_requested": False,
+    }
+
+    with TestClient(app) as client:
+        r1 = client.post(
+            "/api/agent",
+            json={
+                "transcript": "அவ்வளவுதான்",
+                "bill": bill,
+                "active_question_id": "q_1",
+                "language": "ta-IN",
+            },
+        )
+        assert r1.status_code == 200
+        d1 = r1.json()
+        assert d1["state"] == "clarifying"
+        assert d1["bill"]["done_requested"] is True
+        assert d1["active_question_id"] == "q_1"
+
+        r2 = client.post(
+            "/api/agent",
+            json={
+                "transcript": "ponni",
+                "bill": d1["bill"],
+                "active_question_id": "q_1",
+                "language": "ta-IN",
+                "state": d1["state"],
+            },
+        )
+    assert r2.status_code == 200
+    d2 = r2.json()
+    assert d2["state"] == "confirming"
+    assert d2["active_question_id"] is None
+    assert d2["bill"]["questions"] == []
+    assert d2["bill"]["total"] == 104.0
+    assert "104.00" in d2["reply"]
+
+
+def test_removing_nonexistent_item_does_not_claim_success(catalogue):
+    """Removing an item not in the bill records not_in_bill and never claims removal succeeded."""
+    from pydantic_ai import ModelRetry
+    from backend.agent import _compute_bill_diff, _verify_reply_against_diff
+
+    old_bill = Bill(
+        items=[
+            BillItem(
+                product_id=1,
+                name="Ponni Rice",
+                qty=2.0,
+                unit="kg",
+                unit_price=52.0,
+                line_total=104.0,
+                status="ok",
+            )
+        ],
+        total=104.0,
+    )
+    ctx = _make_ctx(catalogue, bill=old_bill.model_copy(deep=True))
+    with pytest.raises(ModelRetry, match="not in the current bill"):
+        remove_item(ctx, product_id=2)
+    assert ctx.deps.not_found_in_bill == ["Gold Winner Sunflower Oil"]
+
+    diff = _compute_bill_diff(old_bill, ctx.deps.bill)
+    reply_ta = _verify_reply_against_diff(
+        "நான் சர்க்கரையை நீக்கிவிட்டேன்.",
+        diff,
+        ctx.deps.bill,
+        "ta-IN",
+        ctx.deps.not_found_in_bill,
+        "oil venam",
+    )
+    assert "Gold Winner Sunflower Oil" in reply_ta
+    assert "இல்லை" in reply_ta
+    assert "நீக்கிவிட்டேன்" not in reply_ta
+
+
+def test_wrong_language_transcript_leaves_bill_unchanged(monkeypatch, tmp_path):
+    """A transcript in a different script/language (e.g. Marathi during Tamil) leaves the bill unchanged."""
+    _reset_test_db(monkeypatch, tmp_path)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+
+    bill = {
+        "items": [
+            {
+                "product_id": 1,
+                "name": "Ponni Rice",
+                "spoken_name": "ponni",
+                "qty": 2.0,
+                "unit": "kg",
+                "unit_price": 52.0,
+                "line_total": 104.0,
+                "status": "ok",
+                "question_id": None,
+            }
+        ],
+        "questions": [],
+        "total": 104.0,
+        "done_requested": False,
+    }
+
+    with TestClient(app) as client:
+        resp = client.post(
+            "/api/agent",
+            json={
+                "transcript": "नको जावळा",
+                "bill": bill,
+                "language": "ta-IN",
+            },
+        )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["bill"]["items"] == bill["items"]
+    assert data["bill"]["total"] == 104.0
+    assert data["reply"] == "மன்னிக்கவும், மீண்டும் சொல்ல முடியுமா?"
+
+
+def test_stale_question_from_history_stripped_from_llm_reply():
+    """LLM replies that echo a resolved question from recent_turns must have the stale question stripped."""
+    from backend.agent import Question, _sanitize_reply
+
+    # Case 1: All pending questions resolved (bill.questions == [])
+    bill_no_q = Bill(
+        items=[
+            BillItem(
+                product_id=11,
+                name="Jaggery",
+                spoken_name="sarkkarai",
+                qty=1.0,
+                unit="kg",
+                unit_price=60.0,
+                line_total=60.0,
+                status="ok",
+            ),
+            BillItem(
+                product_id=20,
+                name="Lifebuoy Soap",
+                spoken_name="soap",
+                qty=1.0,
+                unit="piece",
+                unit_price=35.0,
+                line_total=35.0,
+                status="ok",
+            ),
+        ],
+        questions=[],
+        total=95.0,
+    )
+    cleaned = _sanitize_reply(
+        "I've added Lifebuoy Soap to your bill. Which sarkkarai would you like?",
+        bill_no_q,
+        language="en-IN",
+    )
+    assert "sarkkarai" not in cleaned.lower()
+    assert "Lifebuoy Soap" in cleaned
+
+    # Case 2: Another question q_2 is still pending -> replace stale question with q_2
+    bill_with_q2 = Bill(
+        items=bill_no_q.items,
+        questions=[Question(id="q_2", item_index=1, text="Which soap would you like?")],
+        total=95.0,
+    )
+    replaced = _sanitize_reply(
+        "Got it, Jaggery added! Which sarkkarai would you like?",
+        bill_with_q2,
+        language="en-IN",
+    )
+    assert "sarkkarai" not in replaced.lower()
+    assert "Which soap would you like?" in replaced
