@@ -15,11 +15,9 @@ RUN useradd --create-home --shell /bin/bash app
 
 WORKDIR /app
 
-# Install Python deps from pre-downloaded wheels — zero network required inside Docker
+# Install Python deps from requirements.txt
 COPY backend/requirements.txt .
-COPY backend/wheels/ ./wheels/
-RUN pip install --no-cache-dir --no-index --find-links ./wheels -r requirements.txt \
-    && rm -rf ./wheels
+RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy backend source
 COPY backend/ ./backend/
