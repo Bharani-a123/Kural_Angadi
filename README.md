@@ -24,7 +24,7 @@ Customers have a hands-free spoken conversation with a friendly AI shop assistan
 
 ```bash
 git clone <repo-url>
-cd voicefirst
+cd Kural_Angadi
 docker compose up --build
 ```
 
@@ -48,8 +48,8 @@ The `/api/health` badge shows active AI and speech modes (`ready` / `key not set
 | `GROQ_API_KEY` | _(empty)_ | Backup LLM key (Groq) |
 | `SARVAM_API_KEY` | _(empty)_ | Sarvam AI STT (`saaras:v4`) & TTS (`bulbul:v3`) |
 | `LLM_PROVIDER` | `gemini` | Primary provider: `gemini` or `groq` |
-| `LLM_MODEL` | `gemini-3.5-flash-lite` | Override primary Gemini model |
-| `GROQ_MODEL` | `qwen/qwen3.8-27b` | Override Groq model |
+| `LLM_MODEL` | `gemini-2.5-flash` | Override primary Gemini model |
+| `GROQ_MODEL` | `openai/gpt-oss-20b` | Override Groq model |
 | `PORT` | `3000` | Server port |
 
 ## Tech Stack
